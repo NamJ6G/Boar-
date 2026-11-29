@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BOARD GAME</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <button id="guideBtn">📜 Luật các ô</button>
+
+    <div id="fxOverlay" class="fx-overlay hidden"></div>
+
+    <div id="guideModal" class="modal hidden">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>📜 THÔNG TIN CÁC Ô SỰ KIỆN</h2>
+                <button id="closeGuideBtn">✖</button>
+            </div>
+            <ul class="guide-list">
+                <li><span class="guide-icon">🌀</span> <b>Cổng dịch chuyển:</b> Lập tức dịch chuyển sang 1 ô xoáy tím khác trên bàn cờ.</li>
+                <li><span class="guide-icon">🍀</span> <b>Ô Trang bị:</b> Rút 1 lá trang bị hỗ trợ (sẽ cập nhật bộ thẻ sau).</li>
+                <li><span class="guide-icon">📖</span> <b>Hồi kỹ năng:</b> Hồi lại kỹ năng nhân vật (sẽ cập nhật kỹ năng sau).</li>
+                <li><span class="guide-icon">🎰</span> <b>Máy Gacha:</b> Kích hoạt vòng quay ngẫu nhiên nhận phần quà hoặc hình phạt.</li>
+                <li><span class="guide-icon">🪦</span> <b>Bia mộ R.I.P:</b> Chết (về ô START) và triệu hồi 1 Zombie săn đuổi người chơi gần nhất sau mỗi vòng lượt.</li>
+                <li><span class="guide-icon">🔯</span> <b>Ma pháp trận:</b> Ngẫu nhiên xuất hiện thêm 1 ma pháp trận khác trên bàn cờ.</li>
+                <li><span class="guide-icon">💣</span> <b>Bom hẹn giờ:</b> Trong 3 lượt tiếp theo nếu không về đích, bom nổ và bạn quay về START.</li>
+                <li><span class="guide-icon">🧊</span> <b>Đóng băng:</b> Bị đóng băng, đứng im mất 3 lượt.</li>
+                <li><span class="guide-icon">🕳️</span> <b>Hố đen:</b> Đưa mọi thứ về ban đầu (xóa trang bị, quay về ô START, hồi lại kỹ năng).</li>
+                <li><span class="guide-icon">🎮</span> <b>GAME TIME:</b> 1 mini game sẽ xuất hiện ngẫu nhiên.</li>
+                <li><span class="guide-icon">⬇️</span> <b>Lùi 2 ô:</b> Lập tức lùi lại 2 bước.</li>
+                <li><span class="guide-icon">💀</span> <b>Ô Cái Chết:</b> Lập tức chết và quay về ô START.</li>
+                <li><span class="guide-icon">⬜</span> <b>Ô Trống:</b> An toàn, không có gì xảy ra.</li>
+            </ul>
+        </div>
+    </div>
+
+    <div id="mainMenu" class="screen">
+        <div class="menu-box">
+            <h1 class="game-logo">🎲 BOARD GAME</h1>
+
+            <div class="mode-buttons">
+                <button id="offlineModeBtn" class="mode-btn offline">
+                    <span class="mode-icon"></span>
+                    <div class="mode-title">OFFLINE</div>
+                </button>
+
+                <button id="onlineModeBtn" class="mode-btn online">
+                    <span class="mode-icon"></span>
+                    <div class="mode-title">ONLINE</div>
+                </button>
+            </div>
+        </div>
+    </div>
+
+
+    <div id="roomSetup" class="screen hidden">
+        <div class="menu-box">
+            <h2 id="setupTitle" style="color: #facc15; margin-top: 0;">ROOM SETTINGS</h2>
+
+            <div id="offlineSettings" class="setup-section hidden">
+                <div class="setting-row">
+                    <label for="playerCount"><b>Số người chơi (2–4):</b></label>
+                    <select id="playerCount">
+                        <option value="2">2 người</option>
+                        <option value="3">3 người</option>
+                        <option value="4">4 người</option>
+                    </select>
+                </div>
+
+                <div id="playerNameInputs" class="player-inputs"></div>
+
+                <div class="setup-actions">
+                    <button id="backFromOfflineBtn" class="btn-secondary">⬅️ Quay lại</button>
+                    <button id="startOfflineGameBtn">▶️ Bắt đầu chơi</button>
+                </div>
+            </div>
+
+            <div id="onlineChoice" class="setup-section hidden">
+                <button id="showCreateRoomBtn" class="mode-btn online" style="width: 100%;">
+                    <span class="mode-icon">➕</span>
+                    <div>
+                        <div class="mode-title">CREATE ROOM</div>
+                        <div class="mode-desc">Host a new game & configure room settings</div>
+                    </div>
+                </button>
+
+                <button id="showJoinRoomBtn" class="mode-btn offline" style="width: 100%;">
+                    <span class="mode-icon">🔑</span>
+                    <div>
+                        <div class="mode-title">JOIN ROOM</div>
+                        <div class="mode-desc">Enter a Room Code to join your friends</div>
+                    </div>
+                </button>
+
+                <div class="setup-actions" style="margin-top: 10px;">
+                    <button id="backFromOnlineChoiceBtn" class="btn-secondary" style="width: 100%;">⬅️ Back to Menu</button>
+                </div>
+            </div>
+
+            <div id="createRoomSettings" class="setup-section hidden">
+                <div class="setting-row">
+                    <label><b>Host Name:</b></label>
+                    <input type="text" id="hostNameInput" value="Player 1" placeholder="Your name...">
+                </div>
+
+                <div class="setting-row">
+                    <label><b>Max Players (2–6):</b></label>
+                    <select id="onlineMaxPlayers">
+                        <option value="2">2 Players</option>
+                        <option value="3">3 Players</option>
+                        <option value="4" selected>4 Players</option>
+                        <option value="5">5 Players</option>
+                        <option value="6">6 Players</option>
+                    </select>
+                </div>
+
+                <div class="setting-row">
+                    <label><b>Card Visibility:</b></label>
+                    <select id="cardVisibilitySelect">
+                        <option value="hidden">🙈 Hidden Cards (Che bài)</option>
+                        <option value="open">👁️ Open Cards (Không che bài)</option>
+                    </select>
+                </div>
+
+                <div class="online-room-box">
+                    <div style="color: #93c5fd; font-size: 12px; margin-bottom: 4px;">ROOM CODE (Share with friends):</div>
+                    <div id="roomCodeDisplay" class="room-code">BG-8824</div>
+                </div>
+
+                <div class="setup-actions">
+                    <button id="backToOnlineChoice1" class="btn-secondary">⬅️ Back</button>
+                    <button id="confirmCreateRoomBtn">🚀 Enter Room</button>
+                </div>
+            </div>
+
+            <div id="joinRoomSettings" class="setup-section hidden">
+                <div class="setting-row">
+                    <label><b>Your Name:</b></label>
+                    <input type="text" id="joinNameInput" value="Player 2" placeholder="Enter your name...">
+                </div>
+
+                <div class="setting-row">
+                    <label><b>Room Code:</b></label>
+                    <input type="text" id="joinCodeInput" placeholder="e.g. BG-8824" style="text-transform: uppercase; font-weight: bold; letter-spacing: 1px;">
+                </div>
+
+                <div class="setup-actions">
+                    <button id="backToOnlineChoice2" class="btn-secondary">⬅️ Back</button>
+                    <button id="confirmJoinRoomBtn">🔑 Join Game</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="gameScreen" class="screen hidden">
+        <div class="top-right-bar">
+            <div id="inGameRoomBadge" class="room-badge hidden"></div>
+            <button id="homeBtn">🏠 Menu</button>
+        </div>
+
+        <h1>BOARD GAME</h1>
+
+        <div id="game">
+            <div id="board">
+                <div class="center">
+                    <h2>BOARD GAME</h2>
+                    <p>Chào mừng đến với trò chơi!</p>
+                    <button id="rollBtn">🎲 Tung xúc xắc</button>
+
+                    <div class="dice-scene">
+                        <div id="diceCube" class="dice-cube">
+                            <div class="face front one"><span class="pip"></span></div>
+                            <div class="face back two"><span class="pip"></span><span class="pip"></span></div>
+                            <div class="face right three"><span class="pip"></span><span class="pip"></span><span class="pip"></span></div>
+                            <div class="face left four"><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span></div>
+                            <div class="face top five"><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span></div>
+                            <div class="face bottom six"><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span></div>
+                        </div>
+                    </div>
+
+                    <h3 id="diceResult">?</h3>
+                    <p id="eventLog" style="color: #93c5fd; min-height: 24px; margin: 4px 0; font-weight: bold; padding: 0 12px;"></p>
+                    <h3 id="turn">Lượt: Người chơi 1</h3>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
