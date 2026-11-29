@@ -138,8 +138,39 @@ let gameRoomConfig = {
     mode: "offline",
     roomCode: "",
     cardVisibility: "open",
-    myPlayerIndex: 0
+    myPlayerIndex: 0,
+    isHost: false,
+    maxPlayers: 4
 };
+
+const net = {
+    peer: null,
+    hostConn: null,
+    clientConns: [],
+    lobbyPlayers: []
+};
+
+function resetNetwork() {
+    if (net.peer) {
+        net.peer.destroy();
+        net.peer = null;
+    }
+    net.hostConn = null;
+    net.clientConns = [];
+    net.lobbyPlayers = [];
+}
+
+function broadcastFromHost(payload) {
+    net.clientConns.forEach(conn => {
+        if (conn.open) conn.send(payload);
+    });
+}
+
+function sendToHost(payload) {
+    if (net.hostConn && net.hostConn.open) {
+        net.hostConn.send(payload);
+    }
+}
 
 function updateRollButtonState() {
     if (gameRoomConfig.mode === "online" && currentPlayer !== gameRoomConfig.myPlayerIndex) {
@@ -150,7 +181,6 @@ function updateRollButtonState() {
         rollBtn.textContent = "🎲 Tung xúc xắc";
     }
 }
-
 
 function createPlayers(customNames = null) {
     players.length = 0;
@@ -174,7 +204,6 @@ createPlayers();
 
 let currentPlayer = 0;
 let playing = false;
-
 function showPlayers() {
     document.querySelectorAll(".token").forEach(token => token.remove());
     const groups = {};
@@ -225,6 +254,7 @@ function showPlayers() {
         });
     });
 }
+
 function movePlayer(player, steps) {
     return new Promise(resolve => {
         if (steps === 0) {
@@ -385,6 +415,7 @@ async function moveZombies() {
         }
     }
 }
+
 async function nextTurn() {
     const nextIdx = (currentPlayer + 1) % players.length;
 
@@ -409,7 +440,6 @@ async function nextTurn() {
         turn.textContent = "Lượt: " + nextP.name;
         playing = false;
         updateRollButtonState();
-
     }
 }
 
@@ -417,7 +447,7 @@ let rotationX = -20;
 let rotationY = -20;
 diceCube.style.transform = `translateZ(-35px) rotateX(${rotationX}deg) rotateY(${rotationY}deg)`;
 
-rollBtn.addEventListener("click", async () => {
+async function executeRollTurn(forcedResult = null) {
     if (playing) return;
 
     playing = true;
@@ -425,7 +455,16 @@ rollBtn.addEventListener("click", async () => {
     eventLog.textContent = "";
 
     const player = players.at(currentPlayer);
-    const result = Math.floor(Math.random() * 6) + 1;
+    const result = forcedResult !== null ? forcedResult : (Math.floor(Math.random() * 6) + 1);
+
+    if (gameRoomConfig.mode === "online" && forcedResult === null) {
+        const msg = { type: "ROLL", result: result };
+        if (gameRoomConfig.isHost) {
+            broadcastFromHost(msg);
+        } else {
+            sendToHost(msg);
+        }
+    }
 
     const faces = {
         1: new Array(0, 0),
@@ -440,59 +479,55 @@ rollBtn.addEventListener("click", async () => {
     const faceX = face.at(0);
     const faceY = face.at(1);
     const targetX = faceX + (Math.floor((rotationX - faceX) / 360) + 3) * 360;
-    const targetY = faceY + (Math.floor((rotationY - faceY) / 360) + 3) * 360;
+const targetY = faceY + (Math.floor((rotationY - faceY) / 360) + 3) * 360;
+diceCube.style.transition = "transform 1.8s cubic-bezier(0.12, 0.75, 0.2, 1)";
+diceCube.style.transform = `translateZ(-35px) rotateX(${targetX}deg) rotateY(${targetY}deg)`;
 
-    diceCube.style.transition = "transform 1.8s cubic-bezier(0.12, 0.75, 0.2, 1)";
-    diceCube.style.transform = `translateZ(-35px) rotateX(${targetX}deg) rotateY(${targetY}deg)`;
-
-    rotationX = targetX;
-    rotationY = targetY;
-
-    await new Promise(resolve => setTimeout(resolve, 1800));
-    diceResult.textContent = "Kết quả: " + result;
-
-    await movePlayer(player, result);
-
-    if (player.position >= 36) {
-        diceResult.textContent = "🏆 " + player.name + " chiến thắng!";
-        turn.textContent = "TRÒ CHƠI KẾT THÚC";
-        playing = false;
-        return;
-    }
-
-    if (player.bombTurns > 0) {
-        player.bombTurns--;
-        if (player.bombTurns === 0) {
-            eventLog.textContent = `💥 BÙM! Hết 3 lượt, bom nổ! ${player.name} quay về ô START!`;
-            await new Promise(r => setTimeout(r, 800));
-            player.position = 0;
-            showPlayers();
-            await nextTurn();
-            return;
-        } else {
-            eventLog.textContent = `💣 Bom của ${player.name} còn ${player.bombTurns} lượt nữa sẽ nổ! `;
-        }
-    }
-
-    await handleCellEvent(player);
-
-    if ((result === 1 || result === 6) && player.frozenTurns === 0) {
-        diceResult.textContent += " ⭐ Được đi tiếp!";
-        playing = false;
-        updateRollButtonState();
-    } else {
-
-        await nextTurn();
-    }
+rotationX = targetX;
+rotationY = targetY;
+await new Promise(resolve => setTimeout(resolve, 1800));
+diceResult.textContent = "Kết quả: " + result;
+await movePlayer(player, result);
+if (player.position >= 36) {
+diceResult.textContent = "🏆 " + player.name + " chiến thắng!";
+turn.textContent = "TRÒ CHƠI KẾT THÚC";
+playing = false;
+return;
+}
+if (player.bombTurns > 0) {
+player.bombTurns--;
+if (player.bombTurns === 0) {
+    eventLog.textContent = `💥 BÙM! Hết 3 lượt, bom nổ! ${player.name} quay về ô START!`;
+    await new Promise(r => setTimeout(r, 800));
+player.position = 0;
+showPlayers();
+await nextTurn();
+return;
+} else {
+eventLog.textContent = `💣 Bom của ${player.name} còn ${player.bombTurns} lượt nữa sẽ nổ! `;
+}
+}
+await handleCellEvent(player);
+if ((result === 1 || result === 6) && player.frozenTurns === 0) {
+diceResult.textContent += " ⭐ Được đi tiếp!";
+playing = false;
+updateRollButtonState();
+} else {
+await nextTurn();
+}
+}
+rollBtn?.addEventListener("click", () => {
+if (playing) return;
+if (gameRoomConfig.mode === "online" && currentPlayer !== gameRoomConfig.myPlayerIndex) return;
+executeRollTurn(null);
 });
-
 const guideBtn = document.getElementById("guideBtn");
 const guideModal = document.getElementById("guideModal");
 const closeGuideBtn = document.getElementById("closeGuideBtn");
 
-guideBtn.addEventListener("click", () => guideModal.classList.remove("hidden"));
-closeGuideBtn.addEventListener("click", () => guideModal.classList.add("hidden"));
-guideModal.addEventListener("click", (e) => {
+guideBtn?.addEventListener("click", () => guideModal.classList.remove("hidden"));
+closeGuideBtn?.addEventListener("click", () => guideModal.classList.add("hidden"));
+guideModal?.addEventListener("click", (e) => {
     if (e.target === guideModal) guideModal.classList.add("hidden");
 });
 
@@ -512,12 +547,20 @@ const playerNameInputs = document.getElementById("playerNameInputs");
 const roomCodeDisplay = document.getElementById("roomCodeDisplay");
 const inGameRoomBadge = document.getElementById("inGameRoomBadge");
 
+const onlineLobby = document.getElementById("onlineLobby");
+const lobbyRoomCode = document.getElementById("lobbyRoomCode");
+const lobbyVisibilityTag = document.getElementById("lobbyVisibilityTag");
+const lobbyPlayerList = document.getElementById("lobbyPlayerList");
+const lobbyStatusText = document.getElementById("lobbyStatusText");
+const startOnlineMatchBtn = document.getElementById("startOnlineMatchBtn");
 function hideAllSetupSections() {
-    offlineSettings.classList.add("hidden");
-    onlineChoice.classList.add("hidden");
-    createRoomSettings.classList.add("hidden");
-    joinRoomSettings.classList.add("hidden");
+    offlineSettings?.classList.add("hidden");
+    onlineChoice?.classList.add("hidden");
+    createRoomSettings?.classList.add("hidden");
+    joinRoomSettings?.classList.add("hidden");
+    onlineLobby?.classList.add("hidden");
 }
+
 
 function renderPlayerNameInputs() {
     const count = Number(playerCount.value);
@@ -535,9 +578,9 @@ function renderPlayerNameInputs() {
 }
 
 renderPlayerNameInputs();
-playerCount.addEventListener("change", renderPlayerNameInputs);
+playerCount?.addEventListener("change", renderPlayerNameInputs);
 
-offlineModeBtn.addEventListener("click", () => {
+offlineModeBtn?.addEventListener("click", () => {
     mainMenu.classList.add("hidden");
     roomSetup.classList.remove("hidden");
     hideAllSetupSections();
@@ -546,18 +589,17 @@ offlineModeBtn.addEventListener("click", () => {
     renderPlayerNameInputs();
 });
 
-document.getElementById("backFromOfflineBtn").addEventListener("click", () => {
+document.getElementById("backFromOfflineBtn")?.addEventListener("click", () => {
     roomSetup.classList.add("hidden");
     mainMenu.classList.remove("hidden");
 });
 
-document.getElementById("startOfflineGameBtn").addEventListener("click", () => {
+document.getElementById("startOfflineGameBtn")?.addEventListener("click", () => {
     const inputs = Array.from(document.querySelectorAll(".offline-name-input"));
     const names = inputs.map((inp, idx) => inp.value.trim() || `Người chơi ${idx + 1}`);
 
-    gameRoomConfig = { mode: "offline", roomCode: "", cardVisibility: "open", myPlayerIndex: 0 };
+    gameRoomConfig = { mode: "offline", roomCode: "", cardVisibility: "open", myPlayerIndex: 0, isHost: false, maxPlayers: 4 };
     inGameRoomBadge.classList.add("hidden");
-
 
     createPlayers(names);
     currentPlayer = 0;
@@ -572,7 +614,7 @@ document.getElementById("startOfflineGameBtn").addEventListener("click", () => {
     gameScreen.classList.remove("hidden");
 });
 
-onlineModeBtn.addEventListener("click", () => {
+onlineModeBtn?.addEventListener("click", () => {
     mainMenu.classList.add("hidden");
     roomSetup.classList.remove("hidden");
     hideAllSetupSections();
@@ -580,81 +622,248 @@ onlineModeBtn.addEventListener("click", () => {
     onlineChoice.classList.remove("hidden");
 });
 
-document.getElementById("backFromOnlineChoiceBtn").addEventListener("click", () => {
+document.getElementById("backFromOnlineChoiceBtn")?.addEventListener("click", () => {
     roomSetup.classList.add("hidden");
     mainMenu.classList.remove("hidden");
 });
 
-document.getElementById("showCreateRoomBtn").addEventListener("click", () => {
+document.getElementById("showCreateRoomBtn")?.addEventListener("click", () => {
     hideAllSetupSections();
     setupTitle.textContent = "➕ CREATE ONLINE ROOM";
     createRoomSettings.classList.remove("hidden");
     roomCodeDisplay.textContent = "BG-" + Math.floor(1000 + Math.random() * 9000);
 });
 
-document.getElementById("backToOnlineChoice1").addEventListener("click", () => {
+document.getElementById("backToOnlineChoice1")?.addEventListener("click", () => {
     hideAllSetupSections();
     setupTitle.textContent = "🌐 ONLINE MULTIPLAYER";
     onlineChoice.classList.remove("hidden");
 });
 
-document.getElementById("confirmCreateRoomBtn").addEventListener("click", () => {
+function renderLobbyUI() {
+    lobbyPlayerList.innerHTML = "";
+    net.lobbyPlayers.forEach((p, idx) => {
+        const row = document.createElement("div");
+        row.className = "player-input-row";
+        row.innerHTML = `
+            <span class="color-dot" style="background:${playerColors.at(idx)}"></span>
+            <span style="font-weight:bold; flex:1;">${p.name} ${idx === 0 ? "👑 (Host)" : ""}</span>
+        `;
+        lobbyPlayerList.appendChild(row);
+    });
+
+    if (gameRoomConfig.isHost) {
+        startOnlineMatchBtn.classList.remove("hidden");
+        startOnlineMatchBtn.disabled = net.lobbyPlayers.length < 2;
+        lobbyStatusText.textContent = net.lobbyPlayers.length < 2
+            ? `Đang chờ thêm người chơi (${net.lobbyPlayers.length}/${gameRoomConfig.maxPlayers})...`
+            : `Đã đủ điều kiện! (${net.lobbyPlayers.length}/${gameRoomConfig.maxPlayers} người)`;
+    } else {
+        startOnlineMatchBtn.classList.add("hidden");
+        lobbyStatusText.textContent = `Đang chờ chủ phòng bắt đầu trận (${net.lobbyPlayers.length}/${gameRoomConfig.maxPlayers})...`;
+    }
+}
+
+function launchOnlineGame(playerNames, visibility, roomCode) {
+    gameRoomConfig.cardVisibility = visibility;
+    const visIcon = visibility === "hidden" ? "🙈 Hidden" : "👁️ Open";
+    inGameRoomBadge.textContent = `Room: ${roomCode} | ${visIcon}`;
+    inGameRoomBadge.classList.remove("hidden");
+
+    createPlayers(playerNames);
+    currentPlayer = 0;
+    playing = false;
+    updateRollButtonState();
+    diceResult.textContent = "?";
+    eventLog.textContent = `🌐 Trận đấu bắt đầu! (${playerNames.length} người chơi)`;
+    turn.textContent = "Lượt: " + players.at(0).name;
+    showPlayers();
+
+    roomSetup.classList.add("hidden");
+    gameScreen.classList.remove("hidden");
+}
+
+function handleNetworkMessage(data, senderConn = null) {
+    if (data.type === "JOIN_REQUEST" && gameRoomConfig.isHost) {
+        if (net.lobbyPlayers.length >= gameRoomConfig.maxPlayers) {
+            senderConn.send({ type: "ROOM_FULL" });
+            return;
+        }
+        const assignedIndex = net.lobbyPlayers.length;
+        net.clientConns.push(senderConn);
+        net.lobbyPlayers.push({ name: data.name });
+
+        senderConn.send({
+            type: "JOIN_ACCEPTED",
+            myIndex: assignedIndex,
+            maxPlayers: gameRoomConfig.maxPlayers,
+            visibility: gameRoomConfig.cardVisibility
+        });
+
+        renderLobbyUI();
+        broadcastFromHost({
+            type: "LOBBY_UPDATE",
+            players: net.lobbyPlayers,
+            maxPlayers: gameRoomConfig.maxPlayers,
+            visibility: gameRoomConfig.cardVisibility
+        });
+    }
+    else if (data.type === "ROOM_FULL") {
+        alert("Phòng đã đầy người chơi!");
+        resetNetwork();
+        hideAllSetupSections();
+        joinRoomSettings.classList.remove("hidden");
+    }
+    else if (data.type === "JOIN_ACCEPTED") {
+        gameRoomConfig.myPlayerIndex = data.myIndex;
+        gameRoomConfig.maxPlayers = data.maxPlayers;
+        gameRoomConfig.cardVisibility = data.visibility;
+    }
+    else if (data.type === "LOBBY_UPDATE") {
+        net.lobbyPlayers = data.players;
+        gameRoomConfig.maxPlayers = data.maxPlayers;
+        gameRoomConfig.cardVisibility = data.visibility;
+        lobbyVisibilityTag.textContent = data.visibility === "hidden" ? "🙈 Che bài" : "👁️ Không che bài";
+        renderLobbyUI();
+    }
+    else if (data.type === "START_GAME") {
+        launchOnlineGame(data.playerNames, data.visibility, gameRoomConfig.roomCode);
+    }
+    else if (data.type === "ROLL") {
+        if (gameRoomConfig.isHost && senderConn) {
+            net.clientConns.forEach(c => {
+                if (c !== senderConn && c.open) c.send(data);
+            });
+        }
+        executeRollTurn(data.result);
+    }
+}
+
+document.getElementById("confirmCreateRoomBtn")?.addEventListener("click", () => {
     const hostName = document.getElementById("hostNameInput").value.trim() || "Host";
     const maxP = Number(document.getElementById("onlineMaxPlayers").value);
     const visibility = document.getElementById("cardVisibilitySelect").value;
     const code = roomCodeDisplay.textContent;
 
-    gameRoomConfig = { mode: "online", roomCode: code, cardVisibility: visibility, myPlayerIndex: 0 };
+    resetNetwork();
+    gameRoomConfig = {
+        mode: "online",
+        roomCode: code,
+        cardVisibility: visibility,
+        myPlayerIndex: 0,
+        isHost: true,
+        maxPlayers: maxP
+    };
 
-    const visIcon = visibility === "hidden" ? "🙈 Hidden" : "👁️ Open";
-    inGameRoomBadge.textContent = `Room: ${code} | ${visIcon}`;
-    inGameRoomBadge.classList.remove("hidden");
-
-    const sampleNames = [hostName];
-    for (let i = 2; i <= maxP; i++) sampleNames.push(`Player ${i} (Online)`);
-
-    createPlayers(sampleNames);
-    currentPlayer = 0;
-    playing = false;
-    updateRollButtonState();
-    diceResult.textContent = "?";
-    eventLog.textContent = `🌐 Đã tạo phòng ${code} (${maxP} Players - ${visIcon})`;
-    turn.textContent = "Lượt: " + players.at(0).name;
-    showPlayers();
-
-    roomSetup.classList.add("hidden");
-    gameScreen.classList.remove("hidden");
-});
-
-document.getElementById("showJoinRoomBtn").addEventListener("click", () => {
     hideAllSetupSections();
-    setupTitle.textContent = "🔑 JOIN ONLINE ROOM";
-    joinRoomSettings.classList.remove("hidden");
+    setupTitle.textContent = "⏳ ONLINE LOBBY";
+
+    const lobbyBox = document.getElementById("onlineLobby");
+    const codeText = document.getElementById("lobbyRoomCode");
+    const visText = document.getElementById("lobbyVisibilityTag");
+    const statusText = document.getElementById("lobbyStatusText");
+
+    if (lobbyBox) lobbyBox.classList.remove("hidden");
+    if (codeText) codeText.textContent = code;
+    if (visText) visText.textContent = visibility === "hidden" ? "🙈 Che bài" : "👁️ Không che bài";
+    if (statusText) statusText.textContent = "Đang khởi tạo máy chủ phòng...";
+
+
+    net.peer = new Peer(code);
+
+    net.peer.on("open", () => {
+        net.lobbyPlayers = [{ name: hostName }];
+        renderLobbyUI();
+    });
+
+    net.peer.on("connection", (conn) => {
+        conn.on("data", (data) => handleNetworkMessage(data, conn));
+        conn.on("close", () => {
+            net.clientConns = net.clientConns.filter(c => c !== conn);
+        });
+    });
+
+    net.peer.on("error", (err) => {
+alert("Lỗi tạo phòng (" + err.type + "). Hãy thử tạo lại mã mới!");
 });
-
-document.getElementById("backToOnlineChoice2").addEventListener("click", () => {
-    hideAllSetupSections();
-    setupTitle.textContent = "🌐 ONLINE MULTIPLAYER";
-    onlineChoice.classList.remove("hidden");
 });
-
-document.getElementById("confirmJoinRoomBtn").addEventListener("click", () => {
-    const joinName = document.getElementById("joinNameInput").value.trim() || "Guest";
-    const code = document.getElementById("joinCodeInput").value.trim().toUpperCase() || "BG-0000";
-
-    gameRoomConfig = { mode: "online", roomCode: code, cardVisibility: "hidden", myPlayerIndex: 1 };
-    inGameRoomBadge.textContent = `Room: ${code} | 🌐 Online`;
-    inGameRoomBadge.classList.remove("hidden");
-
-    createPlayers(["Host", joinName]);
-    currentPlayer = 0;
-    playing = false;
-    updateRollButtonState();
-    diceResult.textContent = "?";
-    eventLog.textContent = `🔑 ${joinName} đã tham gia phòng ${code}!`;
-    turn.textContent = "Lượt: " + players.at(0).name;
-    showPlayers();
-
-    roomSetup.classList.add("hidden");
-    gameScreen.classList.remove("hidden");
+const btnStartMatch = document.getElementById("startOnlineMatchBtn")
+startOnlineMatchBtn?.addEventListener("click", () => {
+if (!gameRoomConfig.isHost) return;
+const names = net.lobbyPlayers.map(p => p.name);
+broadcastFromHost({
+type: "START_GAME",
+playerNames: names,
+visibility: gameRoomConfig.cardVisibility
+});
+launchOnlineGame(names, gameRoomConfig.cardVisibility, gameRoomConfig.roomCode);
+});
+document.getElementById("showJoinRoomBtn")?.addEventListener("click", () => {
+hideAllSetupSections();
+setupTitle.textContent = "🔑 JOIN ONLINE ROOM";
+joinRoomSettings.classList.remove("hidden");
+});
+document.getElementById("backToOnlineChoice2")?.addEventListener("click", () => {
+hideAllSetupSections();
+setupTitle.textContent = "🌐 ONLINE MULTIPLAYER";
+onlineChoice.classList.remove("hidden");
+});
+document.getElementById("confirmJoinRoomBtn")?.addEventListener("click", () => {
+const joinName = document.getElementById("joinNameInput").value.trim() || "Guest";
+const code = document.getElementById("joinCodeInput").value.trim().toUpperCase();
+if (!code) {
+alert("Vui lòng nhập mã phòng (ví dụ: BG-8824)!");
+return;
+}
+resetNetwork();
+gameRoomConfig = {
+mode: "online",
+roomCode: code,
+cardVisibility: "hidden",
+myPlayerIndex: 1,
+isHost: false,
+maxPlayers: 6
+};
+hideAllSetupSections();
+setupTitle.textContent = "⏳ ONLINE LOBBY";
+onlineLobby.classList.remove("hidden");
+lobbyRoomCode.textContent = code;
+lobbyPlayerList.innerHTML = "";
+lobbyStatusText.textContent = "Đang kết nối tới phòng " + code + "...";
+startOnlineMatchBtn.classList.add("hidden");
+net.peer = new Peer();
+net.peer.on("open", () => {
+const conn = net.peer.connect(code);
+net.hostConn = conn;
+conn.on("open", () => {
+conn.send({ type: "JOIN_REQUEST", name: joinName });
+});
+conn.on("data", (data) => handleNetworkMessage(data, conn));
+conn.on("close", () => {
+alert("Chủ phòng đã đóng kết nối!");
+resetNetwork();
+gameScreen.classList.add("hidden");
+roomSetup.classList.add("hidden");
+mainMenu.classList.remove("hidden");
+});
+});
+net.peer.on("error", (err) => {
+alert("Không tìm thấy phòng " + code + " hoặc lỗi mạng (" + err.type + ")!");
+resetNetwork();
+hideAllSetupSections();
+joinRoomSettings.classList.remove("hidden");
+});
+});
+document.getElementById("leaveLobbyBtn")?.addEventListener("click", () => {
+resetNetwork();
+hideAllSetupSections();
+setupTitle.textContent = "🌐 ONLINE MULTIPLAYER";
+onlineChoice.classList.remove("hidden");
+});
+document.getElementById("homeBtn")?.addEventListener("click", () => {
+resetNetwork();
+playing = false;
+gameScreen.classList.add("hidden");
+roomSetup.classList.add("hidden");
+mainMenu.classList.remove("hidden");
 });
